@@ -716,11 +716,16 @@ function hmt(t){return t?String(t).slice(0,5):'';}
 function dlong(s){return pdate(s).fmD({weekday:'long',day:'numeric',month:'long'});}
 function dshort(s){return pdate(s).fmD({weekday:'short',day:'numeric',month:'short'});}
 function fmt(m){m=Math.max(0,Math.round(m));return m<60?m+' min':Math.floor(m/60)+'h'+pad2(m%60);}
-function elapsedMin(p){if(!p||!p.started_at)return 0;var fine=Date.now();if(p.fermato_at)fine=Math.min(fine,new Date(p.fermato_at).getTime());return (fine-new Date(p.started_at).getTime())/60000;}
-function durMin(p){if(!p||!p.started_at||!p.closed_at)return 0;var fine=new Date(p.closed_at).getTime();if(p.fermato_at)fine=Math.min(fine,new Date(p.fermato_at).getTime());return (fine-new Date(p.started_at).getTime())/60000;}
+function elapsedMin(p){if(!p||!p.started_at)return 0;var fine=Date.now();if(p.fermato_at&&!(bigiQ(p)||bigiApt(p.apt_id)))fine=Math.min(fine,new Date(p.fermato_at).getTime());return (fine-new Date(p.started_at).getTime())/60000;}
+// 12/11/2026 (Karim): BiGi = lavori a ore, conta il tempo vero fino alla chiusura (il timer si ferma lo stesso, ma non taglia ore né conto)
+function bigiQ(q){var a=(q&&q.apartments)||{};return a.client==='BiGi Stanza'||/^(bigi|stanza_)/.test((q&&q.code)||'')||/^BiGi /.test((q&&q.nome)||a.name||'');}
+function bigiApt(id){if(id==null)return false;var L=((S.boss&&S.boss.apts)||[]).concat(S.program?S.program.map(function(x){return x.apartments||{}}):[]);for(var i=0;i<L.length;i++)if(L[i]&&L[i].id===id)return L[i].client==='BiGi Stanza';return false;}
+function durMin(p,libero){if(!p||!p.started_at||!p.closed_at)return 0;if(!libero)libero=bigiQ(p)||bigiApt(p.apt_id);var fine=new Date(p.closed_at).getTime();if(p.fermato_at&&!libero)fine=Math.min(fine,new Date(p.fermato_at).getTime());return (fine-new Date(p.started_at).getTime())/60000;}
 function passOf(pr){return S.passaggi[pr.id]||null;}
 function maxOf(pr,p){return ((pr&&pr.apartments&&pr.apartments.max_min)||90)+((p&&p.extra_min)||0);}
-function status(pr){var p=passOf(pr);if(!p)return'todo';if(p.closed_at)return'done';if(elapsedMin(p)>=maxOf(pr,p))return'over';return'doing';}
+// 03/12/2026 (Karim): BiGi a ore = il tempo non si blocca e non si chiude da solo: resta aperto finché la ragazza chiude
+function bigiPr(pr,p){return bigiQ(pr)||bigiQ(p)||bigiApt((p&&p.apt_id)||(pr&&pr.apt_id));}
+function status(pr){var p=passOf(pr);if(!p)return'todo';if(p.closed_at)return'done';if(elapsedMin(p)>=maxOf(pr,p)&&!bigiPr(pr,p))return'over';return'doing';}
 function nPhotos(p){return p?Object.keys(S.photos[p.id]||{}).filter(function(k){return !/^Materiale/.test(k)}).length:0;}
 function isBoss(){return S.profile&&(S.profile.role==='boss'||S.profile.role==='admin');}
 function isAdmin(){return S.profile&&S.profile.role==='admin';}
@@ -743,7 +748,7 @@ function fail(e){console.error(e);toast('Errore: '+(e&&e.message?e.message:e));}
 async function loadProfile(){var r=await sb.from('profiles').select('*').eq('id',S.user.id).single();if(r.error)throw r.error;S.profile=r.data;}
 var MARGINE_STOP=15; // minuti oltre il tempo massimo, poi il passaggio si chiude da solo
 function scadenza(pr,p){return new Date(p.started_at).getTime()+(maxOf(pr,p)+MARGINE_STOP)*60000;}
-async function autoStop(pr,p){if(!p||p.closed_at||p.fermato_at||!p.started_at)return p;if(Date.now()<scadenza(pr,p))return p;
+async function autoStop(pr,p){if(!p||p.closed_at||p.fermato_at||!p.started_at||bigiPr(pr,p))return p;if(Date.now()<scadenza(pr,p))return p;
  var r=await sb.from('passaggi').update({fermato_at:new Date(scadenza(pr,p)).toISOString(),over_by_min:MARGINE_STOP}).eq('id',p.id).is('fermato_at',null).select().maybeSingle();
  if(r.error||!r.data)return p;S.passaggi[pr.id]=r.data;toast('Tempo scaduto: il timer è fermo. Finisci le foto e chiudi il passaggio');return r.data;}
 // 21/10: copertine degli appartamenti per tutti (apt_foto fonte='copertina'; le regole del database danno al cliente solo le sue)
@@ -1752,7 +1757,7 @@ async function loadConti(){var B=S.boss;B.cm=B.cm||meseDi(todayStr());var r=mese
 function contoCliente(B,cl){var R=REGOLE_CONTI[cl]||{},visti={},righe=[],tot=0,manca=0;
  (B.conti.pass||[]).forEach(function(p){var a=p.apartments||{};if(a.client!==cl)return;var k=p.day+'|'+p.apt_id;if(visti[k])return;visti[k]=1;
   var c=(B.costi||{})[p.apt_id]||{},prezzo=c.prezzo_cliente!=null?Number(c.prezzo_cliente):null,oraria=c.prezzo_ora!=null?Number(c.prezzo_ora):null,ore=null;
-  var alMin=false;if(oraria!=null){if(p.started_at&&p.closed_at){ore=durMin(p)/60;prezzo=Math.round(ore*oraria*100)/100;if(c.minimo!=null&&prezzo<Number(c.minimo)){prezzo=Number(c.minimo);alMin=true;}}else prezzo=null;}
+  var alMin=false;if(oraria!=null){if(p.started_at&&p.closed_at){ore=durMin(p,a.client==='BiGi Stanza')/60;prezzo=Math.round(ore*oraria*100)/100;if(c.minimo!=null&&prezzo<Number(c.minimo)){prezzo=Number(c.minimo);alMin=true;}}else prezzo=null;}
   var ppr=p.program&&p.program.prezzo;if(ppr!=null){if(Number(ppr)===0){delete visti[k];return;}prezzo=Number(ppr);oraria=null;ore=null;alMin=false;} // prezzo concordato per quel lavoro (0 = non si addebita)
   if(prezzo==null&&isServ(a)){delete visti[k];return;}if(prezzo==null)manca++;
   var osp=(p.program&&p.program.guests)||null;var rz=(R.zone&&R.zone[a.zone])||R;var bianch=0;
@@ -1855,7 +1860,7 @@ function orarioFisso(uid){var u=((S.boss&&S.boss.ops)||[]).filter(function(o){re
 function fuoriOrario(ps,fx){var tot=0;ps.forEach(function(q){if(!q.started_at||!q.closed_at)return;var a=new Date(q.started_at),b=new Date(q.closed_at);if(q.fermato_at)b=new Date(Math.min(b.getTime(),new Date(q.fermato_at).getTime()));if(b<=a)return;
  var w1=new Date(a.getFullYear(),a.getMonth(),a.getDate(),fx[0],0,0),w2=new Date(a.getFullYear(),a.getMonth(),a.getDate(),fx[1],0,0);var dentro=Math.max(0,Math.min(b,w2)-Math.max(a,w1));tot+=(b-a)-dentro;});return tot/3600000;}
 function senzaTetto(uid,d){var u=((S.boss&&S.boss.ops)||[]).filter(function(o){return o.id===uid})[0]||(S.profile&&S.profile.id===uid?S.profile:null);var lim=u&&ORE_SENZA_TETTO[u.username];return !!(lim&&d<=lim);}
-function oreVere(ps,libero){var iv=[];ps.forEach(function(q){if(!q.closed_at)return;var a=new Date(q.started_at).getTime(),b=new Date(q.closed_at).getTime();if(q.fermato_at)b=Math.min(b,new Date(q.fermato_at).getTime());if(!libero)b=Math.min(b,a+((q.max_min||90)+(q.extra_min||0)+MARGINE_STOP)*60000);if(b>a)iv.push([a,b]);});
+function oreVere(ps,libero){var iv=[];ps.forEach(function(q){if(!q.closed_at)return;var a=new Date(q.started_at).getTime(),b=new Date(q.closed_at).getTime(),bg=bigiQ(q);if(q.fermato_at&&!bg)b=Math.min(b,new Date(q.fermato_at).getTime());if(!libero&&!bg)b=Math.min(b,a+((q.max_min||90)+(q.extra_min||0)+MARGINE_STOP)*60000);if(b>a)iv.push([a,b]);});
  iv.sort(function(x,y){return x[0]-y[0]});var tot=0,cs=null,ce=null;iv.forEach(function(v){if(cs===null){cs=v[0];ce=v[1];}else if(v[0]<=ce){ce=Math.max(ce,v[1]);}else{tot+=ce-cs;cs=v[0];ce=v[1];}});if(cs!==null)tot+=ce-cs;return tot/3600000;}
 function oreItem(it,oreApp){if(/non pagat/i.test(it.n))return 0;if(oreApp&&/ore vere/.test(it.f||''))return Number(it.ore||0);
  if(it.ore!=null&&(!it.apt_id||/extra|ripasso|\bore\b|\bora\b/i.test(it.n)))return Number(it.ore);
@@ -2621,7 +2626,7 @@ app.addEventListener('change',async function(e){
  try{var s=await sb.auth.getSession();if(s.data&&s.data.session){S.user=s.data.session.user;await afterLogin();}else{S.view='login';}}
  catch(e){S.view='login';S.err='Connessione non riuscita, riprova.';console.error(e);}
  render();
- setInterval(function(){if(!S.user||!S.profile||isBoss()||isClient())return;var v=S.view,aperti=0;S.program.forEach(function(pr){var q=passOf(pr);if(!pr.apt_id||!q||q.closed_at)return;if(!q.fermato_at&&Date.now()>=scadenza(pr,q)){autoStop(pr,q).then(function(){render();});return;}if(q.fermato_at)return;aperti++;var e=elapsedMin(q),mx=maxOf(pr,q);
+ setInterval(function(){if(!S.user||!S.profile||isBoss()||isClient())return;var v=S.view,aperti=0;S.program.forEach(function(pr){var q=passOf(pr);if(!pr.apt_id||!q||q.closed_at)return;if(bigiPr(pr,q)){aperti++;return;}if(!q.fermato_at&&Date.now()>=scadenza(pr,q)){autoStop(pr,q).then(function(){render();});return;}if(q.fermato_at)return;aperti++;var e=elapsedMin(q),mx=maxOf(pr,q);
   if(e>=mx-10&&e<mx)alarm(pr.id,'pre');if(e>=mx)alarm(pr.id,'over'+Math.floor((e-mx)/10));});
   if(aperti)tieniAcceso();else lasciaSpegnere();
   // il programma può cambiare (calendario, responsabile): sulla pagina Oggi lo ricarico ogni 5 minuti
