@@ -688,8 +688,10 @@ SERVIZI.mariomovement=SERVIZI.maxseriate; // 26/11/2026 (Karim): palestra Mario 
 // 10/12/2026 (Karim): palestra di Gianico, turno unico 23:00-03:00 tutte le notti. Nucleo fisso ogni notte + compito del giorno
 // (specchi a fondo lun e gio, controllo specchi ogni notte; studio medico/ufficio mar e sab; compito del mese il mercoledì per settimana del mese;
 // disincrostazione docce la domenica, spogliatoio donne e uomini a settimane alterne). Una foto obbligatoria per ogni zona.
-function gianicoGiorno(d){var D=d?new Date(d+'T12:00:00'):new Date();return {wd:D.getDay(),sett:Math.ceil(D.getDate()/7),pari:Math.floor((D-new Date(D.getFullYear(),0,1))/604800000)%2===0};}
-function gianicoCheck(d){var g=gianicoGiorno(d),SP=function(n){return {room:'Spogliatoio '+n,items:['3 docce: pareti, piatto doccia e rubinetti','WC e lavabi','Specchi','Panche e armadietti (esterno)','Rifornire carta igienica e sapone','Pavimento']};};
+// 10/12 (Karim): gommato lavato con la mop un giorno sì e uno no (controllo tutti i giorni); tappeti e pavimenti a secco ogni giorno; il resto dei pavimenti con la mop
+// in media ogni 3 giorni (alternando 2 e 4 giorni) e mai nei giorni del gommato. Spogliatoi lavati ogni giorno.
+function gianicoGiorno(d){var D=d?new Date(d+'T12:00:00'):new Date(),n=Math.floor(Date.UTC(D.getFullYear(),D.getMonth(),D.getDate())/86400000);return {wd:D.getDay(),sett:Math.ceil(D.getDate()/7),pari:Math.floor((D-new Date(D.getFullYear(),0,1))/604800000)%2===0,gom:n%2===0,mop:n%6===1||n%6===3};}
+function gianicoCheck(d){var g=gianicoGiorno(d),M=function(z){return g.mop?['OGGI: lavare con la mop il pavimento '+z]:[];},SP=function(n){return {room:'Spogliatoio '+n,items:['3 docce: pareti, piatto doccia e rubinetti','WC e lavabi','Specchi','Panche e armadietti (esterno)','Rifornire carta igienica e sapone','Lavare il pavimento']};};
  var giorni=['domenica','lunedì','martedì','mercoledì','giovedì','venerdì','sabato'],c;
  if(g.wd===1||g.wd===4)c=['Specchi della sala pesi: pulirli a fondo','Specchi della sala corsi: pulirli a fondo'];
  else if(g.wd===2||g.wd===6)c=['Studio medico e ufficio: spolverare scrivania e mobili','Studio medico e ufficio: svuotare il cestino','Studio medico e ufficio: lavare il pavimento'];
@@ -697,11 +699,11 @@ function gianicoCheck(d){var g=gianicoGiorno(d),SP=function(n){return {room:'Spo
  else if(g.wd===5)c=['Angolo bar a fondo: sotto il bancone, frigo (esterno) e battiscopa'];
  else c=['Disincrostare a fondo docce e sanitari dello spogliatoio '+(g.pari?'donne':'uomini')];
  return [{room:'Inizio turno',items:['Preparare il carrello: prodotti, panni e mop','Svuotare tutti i cestini e cambiare i sacchi']},
-  {room:'Ingresso e reception',items:['Aspirare il tappeto all’ingresso','Aspirare il tappeto sotto la reception','Pulire il banco della reception e il telefono','Lavare il pavimento dell’ingresso']},
-  {room:'Angolo bar',items:['Bancone e lavello','Tavolini e sedie','Esterno delle macchinette','Pavimento']},
-  {room:'Sala pesi',items:['Igienizzare panche, macchine, impugnature e manubri','Rimettere a posto pesi, dischi e manubri','Controllo specchi: togliere impronte e aloni evidenti','Passare il mop sul pavimento gommato']},
-  {room:'Sala cardio',items:['Igienizzare tapis roulant, bike ed ellittiche (display e manubri)','Pavimento']},
-  {room:'Sala corsi',items:['Riordinare tappetini e attrezzi','Controllo specchi: togliere impronte e aloni evidenti','Pavimento']},
+  {room:'Ingresso e reception',items:['Aspirare il tappeto all’ingresso','Aspirare il tappeto sotto la reception','Pulire il banco della reception e il telefono','Pavimento dell’ingresso a secco (scopa o aspirapolvere)'].concat(M('dell’ingresso'))},
+  {room:'Angolo bar',items:['Bancone e lavello','Tavolini e sedie','Esterno delle macchinette','Pavimento a secco (scopa o aspirapolvere)'].concat(M('dell’angolo bar'))},
+  {room:'Sala pesi',items:['Igienizzare panche, macchine, impugnature e manubri','Rimettere a posto pesi, dischi e manubri','Controllo specchi: togliere impronte e aloni evidenti','Controllo del gommato: aspirare e togliere sporco e macchie'].concat(g.gom?['OGGI: lavare tutto il gommato con la mop']:[])},
+  {room:'Sala cardio',items:['Igienizzare tapis roulant, bike ed ellittiche (display e manubri)','Pavimento a secco (scopa o aspirapolvere)'].concat(M('della sala cardio'))},
+  {room:'Sala corsi',items:['Riordinare tappetini e attrezzi','Controllo specchi: togliere impronte e aloni evidenti','Pavimento a secco (scopa o aspirapolvere)'].concat(M('della sala corsi'))},
   SP('donne'),SP('uomini'),
   {room:'Compito di oggi ('+giorni[g.wd]+')',items:c},
   {room:'Fine turno',items:['Giro finale: luci, finestre e porte','Inserire l’allarme e chiudere']}];}
