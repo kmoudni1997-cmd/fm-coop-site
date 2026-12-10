@@ -606,10 +606,10 @@ SERVIZI.stanza={ico:'🛏',lock:false,costo:true,check:[{room:'Stanza',items:['S
 function isServ(a){return !!(a&&a.size==='servizio');}
 function serv(a){return isServ(a)?(SERVIZI[a.code]||(/^cons_/.test(a.code||'')?SERVIZI.consegna:/^stanza_/.test(a.code||'')?SERVIZI.stanza:SERVIZI.spazzcor)):null;}
 function ckDay(x){if(!x)return '';if(typeof x==='string')return x;if(x.day)return x.day;if(x.started_at)return dstr(new Date(x.started_at));return '';}
-function chkOf(a,x){if(isServ(a))return serv(a).check;var d=ckDay(x);return d&&d<CHECK_DAL?CHECK_V1:CHECK;}
+function chkOf(a,x){if(isServ(a)){var sc=serv(a).check;return typeof sc==='function'?sc(ckDay(x)):sc;}var d=ckDay(x);return d&&d<CHECK_DAL?CHECK_V1:CHECK;}
 // 09/11/2026 (Karim): le case di BiGi Stanza sono diverse dai B&B (co-living, parti comuni): più foto e niente letto.
 function fotoBigi(a){var n=Math.max(1,Math.min(4,Number(a.bagni)||1)),b=n===1?['Bagno']:Array.from({length:n},function(_,i){return 'Bagno '+(i+1)});return ['Ingresso e corridoio','Cucina: piano cottura e lavello','Cucina: frigorifero e mobili','Zona pranzo e soggiorno'].concat(b,['Pavimenti','Rifiuti portati via']);}
-function phoOf(a){return isServ(a)?serv(a).photos:(a&&a.client==='BiGi Stanza'?fotoBigi(a):PHOTOS);}
+function phoOf(a,x){if(isServ(a)){var sp=serv(a).photos;return typeof sp==='function'?sp(ckDay(x)):sp;}return a&&a.client==='BiGi Stanza'?fotoBigi(a):PHOTOS;}
 // foto del passaggio = quelle standard + quelle chieste solo per quel giorno (program.foto_extra); la foto delle chiavi resta l'ultima
 // registratore video dell'app: 640x480, ~450 kbit/s, massimo 2 minuti (28/10, Karim: appartamenti grandi) -> circa 7 MB
 var REC={ok:!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder)&&!(function(){try{return localStorage.getItem('fm_rec_no')==='1'}catch(e){return false}})(),max:120}; // 21/10: se la fotocamera è bloccata si usa subito quella del telefono
@@ -678,13 +678,35 @@ function videoServe(pr,p0){var pp=p0||passOf(pr);if(!pp||!pp.started_at)return t
 function fotoDi(pr,p0){var a=pr.apartments||{},tutte=[].concat(Array.isArray(a.foto_extra)?a.foto_extra:[],(pr&&Array.isArray(pr.foto_extra))?pr.foto_extra:[]);
  // «-Nome» nelle foto in più toglie quella foto dalle obbligatorie (es. «-Chiavi nel lucchetto» finché non c'è la key box)
  var no=tutte.filter(function(k){return /^-/.test(k)}).map(function(k){return k.slice(1)});
- var b=(isServ(a)||!videoServe(pr,p0)?[]:(altIngresso(pr,p0)?['Foto ingresso 1','Foto ingresso 2']:['Video all’ingresso'])).concat(phoOf(a)).filter(function(k){return no.indexOf(k)<0});
+ var b=(isServ(a)||!videoServe(pr,p0)?[]:(altIngresso(pr,p0)?['Foto ingresso 1','Foto ingresso 2']:['Video all’ingresso'])).concat(phoOf(a,pr)).filter(function(k){return no.indexOf(k)<0});
  var x=tutte.filter(function(k,i,arr){return !/^-/.test(k)&&b.indexOf(k)<0&&arr.indexOf(k)===i});if(!x.length)return b;if(isServ(a))return b.concat(x);
  var ult=b[b.length-1];if(ult!=='Chiavi nel lucchetto')return b.concat(x);return b.slice(0,-1).concat(x,[ult]);}
 SERVIZI.ufficiobci={ico:'🏢',lock:false,costo:true,check:SERVIZI.ufficiofm.check,photos:['Ufficio','Bagno'],ask:'Inizi adesso la pulizia dell’ufficio?',tit:'Pulizia dell’ufficio BCI',sub:'Premi «Inizia», pulisci l’ufficio e alla fine fai le foto.',fnote:'Fai le foto a lavoro finito. Senza le foto il passaggio non si chiude.',ftit:null};
 // 17/11/2026 (Karim): pulizie della palestra Max Fitness Seriate: solo «Inizio pulizie» e «Fine pulizie», niente foto né check-list
 SERVIZI.maxseriate={ico:'🏋',lock:false,costo:true,solo:true,check:[],photos:[],ask:'Inizi adesso le pulizie della palestra?',tit:'Pulizie della palestra',sub:'Premi «Inizio pulizie» quando cominci e «Fine pulizie» quando hai finito. Non servono foto.',fnote:'Non servono foto.',ftit:null};
 SERVIZI.mariomovement=SERVIZI.maxseriate; // 26/11/2026 (Karim): palestra Mario Movement, via San Tomaso 84 — come Max Fitness, solo inizio e fine
+// 10/12/2026 (Karim): palestra di Gianico, turno unico 23:00-03:00 tutte le notti. Nucleo fisso ogni notte + compito del giorno
+// (specchi a fondo lun e gio, controllo specchi ogni notte; studio medico/ufficio mar e sab; compito del mese il mercoledì per settimana del mese;
+// disincrostazione docce la domenica, spogliatoio donne e uomini a settimane alterne). Una foto obbligatoria per ogni zona.
+function gianicoGiorno(d){var D=d?new Date(d+'T12:00:00'):new Date();return {wd:D.getDay(),sett:Math.ceil(D.getDate()/7),pari:Math.floor((D-new Date(D.getFullYear(),0,1))/604800000)%2===0};}
+function gianicoCheck(d){var g=gianicoGiorno(d),SP=function(n){return {room:'Spogliatoio '+n,items:['3 docce: pareti, piatto doccia e rubinetti','WC e lavabi','Specchi','Panche e armadietti (esterno)','Rifornire carta igienica e sapone','Pavimento']};};
+ var giorni=['domenica','lunedì','martedì','mercoledì','giovedì','venerdì','sabato'],c;
+ if(g.wd===1||g.wd===4)c=['Specchi della sala pesi: pulirli a fondo','Specchi della sala corsi: pulirli a fondo'];
+ else if(g.wd===2||g.wd===6)c=['Studio medico e ufficio: spolverare scrivania e mobili','Studio medico e ufficio: svuotare il cestino','Studio medico e ufficio: lavare il pavimento'];
+ else if(g.wd===3)c=['Tappeti dell’ingresso e della reception: pulirli a fondo','Vetri della porta d’ingresso',['Compito del mese: spolverare in alto (davanzali, bocchette, sopra gli armadietti)','Compito del mese: pulire sotto e dietro le macchine della sala cardio','Compito del mese: lavaggio a fondo del pavimento gommato della sala pesi','Compito del mese: vetri interni'][Math.min(g.sett,4)-1]];
+ else if(g.wd===5)c=['Angolo bar a fondo: sotto il bancone, frigo (esterno) e battiscopa'];
+ else c=['Disincrostare a fondo docce e sanitari dello spogliatoio '+(g.pari?'donne':'uomini')];
+ return [{room:'Inizio turno',items:['Preparare il carrello: prodotti, panni e mop','Svuotare tutti i cestini e cambiare i sacchi']},
+  {room:'Ingresso e reception',items:['Aspirare il tappeto all’ingresso','Aspirare il tappeto sotto la reception','Pulire il banco della reception e il telefono','Lavare il pavimento dell’ingresso']},
+  {room:'Angolo bar',items:['Bancone e lavello','Tavolini e sedie','Esterno delle macchinette','Pavimento']},
+  {room:'Sala pesi',items:['Igienizzare panche, macchine, impugnature e manubri','Rimettere a posto pesi, dischi e manubri','Controllo specchi: togliere impronte e aloni evidenti','Passare il mop sul pavimento gommato']},
+  {room:'Sala cardio',items:['Igienizzare tapis roulant, bike ed ellittiche (display e manubri)','Pavimento']},
+  {room:'Sala corsi',items:['Riordinare tappetini e attrezzi','Controllo specchi: togliere impronte e aloni evidenti','Pavimento']},
+  SP('donne'),SP('uomini'),
+  {room:'Compito di oggi ('+giorni[g.wd]+')',items:c},
+  {room:'Fine turno',items:['Giro finale: luci, finestre e porte','Inserire l’allarme e chiudere']}];}
+function gianicoFoto(d){var g=gianicoGiorno(d),f=['Tappeto ingresso','Reception','Angolo bar','Sala pesi','Sala cardio','Sala corsi','Spogliatoio donne','Spogliatoio uomini'];if(g.wd===2||g.wd===6)f.push('Studio medico e ufficio');return f;}
+SERVIZI.gianico={ico:'🏋',lock:false,costo:true,check:gianicoCheck,photos:gianicoFoto,ask:'Inizi adesso le pulizie della palestra?',tit:'Pulizie della palestra di Gianico',sub:'Premi «Inizia», segui la check-list zona per zona e alla fine fai una foto per ogni zona.',fnote:'Una foto per ogni zona a lavoro finito. Senza le foto il turno non si chiude.',ftit:null};
 function bannerServ(work,stOf,B){var L=work.filter(function(pr){return isServ(pr.apartments)&&!pr.apartments._man&&stOf(pr)!=='done'&&(!pr.user_id||B.ops.some(function(o){return o.id===pr.user_id&&o.role!=='op'}))});if(!L.length)return '';
  return L.map(function(pr){return '<div class="card" style="border:2px solid var(--warn)"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><span><b>'+serv(pr.apartments).ico+' '+esc(pr.apartments.name)+'</b><br><span class="note">'+(pr.user_id?'Oggi nessuna operatrice è in questa zona: tocca a '+esc(pr.profiles?pr.profiles.name:'un responsabile')+'.':'Da assegnare: gli appartamenti della zona non hanno ancora una persona.')+' '+esc(pr.note||'')+'</span></span><button class="mini" data-viewpass="'+pr.id+'">Apri</button></div></div>'}).join('');}
 var DAYCHK=['Biancheria caricata: i kit di ogni appartamento, in buste chiuse','Kit cortesia e carta igienica per tutti gli appartamenti','Prodotti: spruzzini pieni, panni dei 4 colori, guanti','Chiavi e codici di tutti gli appartamenti (registro firmato)','Telefono carico e programma confermato'];
@@ -1681,7 +1703,7 @@ function vApt(){if(isMan(S.apt))return vMan();
  return topbar(esc(a.name),'<button data-go="oggi">‹ Oggi</button>')+shellOp('oggi',body,'narrow')+bar;
 }
 // 21/10: icona di ogni stanza della check-list (se l'icona 3D nuova non c'è ancora, quella di ripiego)
-var ROOM_ICO=[[/ingresso/i,'ingresso','porta'],[/cucina/i,'cucina','prodotti'],[/bagno/i,'bagno','fondo'],[/camera|letto/i,'letto','letto'],[/generale/i,'pulizia','pulizia'],[/rifinitur/i,'controllo','controllo'],[/spazzatura/i,'rifiuti','rifiuti'],[/comuni/i,'palazzo','palazzo'],[/ufficio/i,'archivio','archivio']];
+var ROOM_ICO=[[/spogliatoio/i,'bagno','fondo'],[/bar/i,'cucina','prodotti'],[/turno/i,'orario','controllo'],[/compito/i,'calendario','pulizia'],[/ingresso/i,'ingresso','porta'],[/cucina/i,'cucina','prodotti'],[/bagno/i,'bagno','fondo'],[/camera|letto/i,'letto','letto'],[/generale/i,'pulizia','pulizia'],[/rifinitur/i,'controllo','controllo'],[/spazzatura/i,'rifiuti','rifiuti'],[/comuni/i,'palazzo','palazzo'],[/ufficio/i,'archivio','archivio']];
 function roomIco(nm,cls){for(var i=0;i<ROOM_ICO.length;i++)if(ROOM_ICO[i][0].test(nm))return '<img class="'+(cls||'rmi')+'" src="icone/'+ROOM_ICO[i][1]+'.png" alt="" onerror="this.onerror=null;this.src=\'icone/'+ROOM_ICO[i][2]+'.png\'">';return mIco('pulizia',cls||'rmi');}
 function ckSteps(CK,st,nf,NF){return '<div class="steps">'+CK.map(function(r,ri){var ok=r.items.every(function(_,ii){return st[ri+'-'+ii]});return '<button class="stp'+(ok?' ok':'')+'" id="stp'+ri+'" data-ckgo="ck'+ri+'">'+roomIco(r.room,'smi')+'<i>'+(ri+1)+'</i></button>'}).join('<span class="stl"></span>')+
  (NF?'<span class="stl"></span><button class="stp'+(nf>=NF?' ok':'')+'" data-ckgo="fotoobb">'+mIco('foto','smi')+'<i>'+nf+'/'+NF+'</i></button>':'')+'</div>';}
