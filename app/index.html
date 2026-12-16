@@ -2309,6 +2309,10 @@ function avviaAvvisi(){if(AVV.canale||!isBoss()||!avvisiSi())return;AVV.pronto=D
   .subscribe();}
 function fermaAvvisi(){if(AVV.canale){sb.removeChannel(AVV.canale);AVV.canale=null;}}
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(e){console.error(e);});}
+// 16/12/2026 (Karim): chi viene messo su «Off» esce subito anche se aveva l'app già aperta (al ritorno in primo piano e ogni 5 minuti)
+async function controllaAttivo(){if(!S.user||!S.profile||S.profile.role==='admin')return;try{var r=await sb.from('profiles').select('active').eq('id',S.user.id).maybeSingle();if(r.error)return;if(!r.data||r.data.active===false){try{await sb.auth.signOut();}catch(e){}S.user=null;S.profile=null;S.actAs=null;S.err='Utente disattivato. Parla con il responsabile.';S.view='login';render();}}catch(e){}}
+document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')controllaAttivo();});
+setInterval(controllaAttivo,300000);
 async function afterLogin(){
  await loadProfile();
  if(!S.profile.active){await sb.auth.signOut();S.user=null;S.profile=null;S.err='Utente disattivato. Parla con il responsabile.';S.view='login';return;}
